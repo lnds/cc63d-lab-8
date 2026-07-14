@@ -1,0 +1,53 @@
+# Stack de observabilidad local: la app + un backend por cada pilar.
+#   - Jaeger      -> trazas   (interfaz en http://localhost:16686)
+#   - Prometheus  -> métricas (interfaz en http://localhost:9090)
+#   - Grafana     -> dashboards de las métricas (http://localhost:3001)
+#
+# La app exporta las trazas por OTLP a Jaeger. Cambiar OTEL_EXPORTER_OTLP_ENDPOINT
+# es lo único que haría falta para enviarlas a Cloud Trace en la nube.
+services:
+  app:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      OTEL_SERVICE_NAME: incidentes
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
+      OTEL_EXPORTER_OTLP_PROTOCOL: grpc
+    volumes:
+      - app-data:/app/data
+    depends_on:
+      - jaeger
+
+  jaeger:
+    image: jaegertracing/all-in-one:1.60
+    ports:
+      - "16686:16686"   # interfaz web de Jaeger
+      - "4317:4317"     # recibe trazas por OTLP (gRPC)
+    environment:
+      COLLECTOR_OTLP_ENABLED: "true"
+
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+
+  grafana:
+    image: grafana/grafana:11.3.0
+    ports:
+      - "3001:3000"
+    environment:
+      # Acceso sin login para el lab: entras directo como admin.
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+    depends_on:
+      - prometheus
+
+volumes:
+  app-data:
